@@ -164,35 +164,21 @@ void* CreateSessionWithPatchedCallbacks(void* args, const void* ops, size_t opsS
         }
         if (!valid && required == kRequiredFUSECallbacks &&
             TryKnownMediaProviderCallbackLayout(patched, positions)) {
-            bool backupsReady = true;
+            bool replacementsReady = true;
             for (size_t n = 0; n < required; ++n) {
                 const auto& spec = gLowlevelCallbacks[n];
-                const auto previous = __atomic_load_n(spec.backup, __ATOMIC_ACQUIRE);
-                if (!spec.replacement || !spec.backup ||
-                    (previous != nullptr && previous != spec.target)) {
-                    backupsReady = false;
+                if (!spec.replacement || !spec.backup) {
+                    replacementsReady = false;
                     break;
                 }
             }
-            if (backupsReady) {
+            if (replacementsReady) {
                 valid = true;
                 FH_LOG(ANDROID_LOG_WARN, "Hook",
                        "using MediaProvider callback layout profile slots=%zu,%zu,%zu,%zu,%zu,%zu",
                        positions[0], positions[1], positions[2], positions[3], positions[4],
                        positions[5]);
             }
-        }
-        if (!valid) {
-            FH_LOG(ANDROID_LOG_WARN, "Hook",
-                   "callback layout mismatch required=%zu opsSize=%zu fallback=%d "
-                   "slots=%p,%p,%p,%p,%p,%p",
-                   required, opsSize, patched.size() == 47 ? 1 : 0,
-                   patched.size() > 2 ? patched[2] : nullptr,
-                   patched.size() > 3 ? patched[3] : nullptr,
-                   patched.size() > 5 ? patched[5] : nullptr,
-                   patched.size() > 23 ? patched[23] : nullptr,
-                   patched.size() > 24 ? patched[24] : nullptr,
-                   patched.size() > 44 ? patched[44] : nullptr);
         }
         if (valid) {
             for (size_t n = 0; n < required; ++n) {
