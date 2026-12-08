@@ -32,14 +32,12 @@ struct LowlevelCallbackSpec {
 };
 std::array<LowlevelCallbackSpec, 8> gLowlevelCallbacks{};
 std::atomic<size_t> gLowlevelCallbackCount{0};
-std::atomic<uintptr_t> gLowlevelTargetBase{0};
-
 // MediaProvider 10.1.4 (Android 14, Flyme 10.5.5.1) stores its six
 // fuse_lowlevel_ops subscriptions in a 376-byte table. The table entries are
 // relocated at runtime, so matching only by the local symbol address can fail
 // even though the layout is known and stable for this MediaProvider build.
-// Keep this fallback gated by the exact table size and by validating that all
-// six slots are code pointers inside the loaded libfuse_jni module.
+// Keep this fallback gated by the exact table size and by checking that all
+// six slots are populated.
 constexpr size_t kMediaProviderLowlevelOpsSize = 376;
 constexpr std::array<size_t, kRequiredFUSECallbacks> kMediaProviderLowlevelSlots = {
     2,   // pf_lookup
@@ -50,21 +48,13 @@ constexpr std::array<size_t, kRequiredFUSECallbacks> kMediaProviderLowlevelSlots
     44,  // pf_readdirplus
 };
 
-bool IsPlausibleCallbackPointer(const void* pointer) {
-    const uintptr_t base = gLowlevelTargetBase.load(std::memory_order_acquire);
-    const uintptr_t value = reinterpret_cast<uintptr_t>(pointer);
-    if (base == 0 || value == 0)
-        return false;
-    return value >= base + 0x1000 && value < base + 0x200000;
-}
-
 bool TryKnownMediaProviderCallbackLayout(const std::vector<void*>& table,
                                          std::array<size_t, kRequiredFUSECallbacks>& positions) {
     if (table.size() != kMediaProviderLowlevelOpsSize / sizeof(void*))
         return false;
     for (size_t index = 0; index < kMediaProviderLowlevelSlots.size(); ++index) {
         const size_t slot = kMediaProviderLowlevelSlots[index];
-        if (slot >= table.size() || !IsPlausibleCallbackPointer(table[slot]))
+        if (slot >= table.size() || table[slot] == nullptr)
             return false;
         positions[index] = slot;
     }
@@ -283,7 +273,6 @@ void InstallSessionNewImport(const RuntimeDynamicInfo& dyn, uintptr_t moduleBase
 }
 
 void InstallLowlevelCallbackFallback(const ModuleInfo& module, const RuntimeDynamicInfo& dyn) {
-    gLowlevelTargetBase.store(module.base, std::memory_order_release);
     // Fast path: AOSP MediaProvider APKs may contain the exact local callback
     // symbols. Map its ELF image once instead of repeatedly parsing the APK
     // and resolving unrelated profile features before intercepting Session new.
